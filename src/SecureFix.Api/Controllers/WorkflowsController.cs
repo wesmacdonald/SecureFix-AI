@@ -53,7 +53,7 @@ public class WorkflowsController : ControllerBase
 
         try
         {
-            _logger.LogInformation("Fetching workflow status: {WorkflowId}", id);
+            _logger.LogInformation("Fetching workflow status: {WorkflowId}", SanitizeLogValue(id));
 
             var status = await _approvalService.GetWorkflowStatusAsync(id);
             if (status == null)
@@ -116,6 +116,11 @@ public class WorkflowsController : ControllerBase
             });
         }
 
+        if (!TryGetAuthenticatedReviewer(out var reviewer, out var reviewerRole))
+        {
+            return Forbid();
+        }
+
         if (request == null || request.Decision?.ToLower() != "approved")
         {
             return BadRequest(new ProblemDetails
@@ -126,14 +131,10 @@ public class WorkflowsController : ControllerBase
             });
         }
 
-        if (!TryGetAuthenticatedReviewer(out var reviewer, out var reviewerRole))
-        {
-            return Forbid();
-        }
-
         try
         {
-            _logger.LogInformation("Approving workflow {WorkflowId} by {Reviewer} as {Role}", id, reviewer, reviewerRole);
+            var logSafeId = SanitizeLogValue(id);
+            _logger.LogInformation("Approving workflow {WorkflowId} by {Reviewer} as {Role}", logSafeId, reviewer, reviewerRole);
 
             var updatedStatus = await _approvalService.ApproveAlertAsync(id, reviewer, request.Reason, reviewerRole);
 
@@ -141,12 +142,12 @@ public class WorkflowsController : ControllerBase
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.LogWarning("Unauthorized approval attempt for workflow {WorkflowId}: {Message}", id, ex.Message);
+            _logger.LogWarning("Unauthorized approval attempt for workflow {WorkflowId}: {Message}", SanitizeLogValue(id), ex.Message);
             return Forbid();
         }
         catch (InvalidOperationException ex)
         {
-            _logger.LogWarning("Approval failed for {WorkflowId}: {Message}", id, ex.Message);
+            _logger.LogWarning("Approval failed for {WorkflowId}: {Message}", SanitizeLogValue(id), ex.Message);
 
             // Determine HTTP status based on error message
             if (ex.Message.Contains("not found"))
@@ -180,7 +181,7 @@ public class WorkflowsController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error approving workflow: {WorkflowId}", id);
+            _logger.LogError(ex, "Error approving workflow: {WorkflowId}", SanitizeLogValue(id));
 
             return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
             {
@@ -225,6 +226,11 @@ public class WorkflowsController : ControllerBase
             });
         }
 
+        if (!TryGetAuthenticatedReviewer(out var reviewer, out var reviewerRole))
+        {
+            return Forbid();
+        }
+
         if (request == null || request.Decision?.ToLower() != "rejected")
         {
             return BadRequest(new ProblemDetails
@@ -235,14 +241,10 @@ public class WorkflowsController : ControllerBase
             });
         }
 
-        if (!TryGetAuthenticatedReviewer(out var reviewer, out var reviewerRole))
-        {
-            return Forbid();
-        }
-
         try
         {
-            _logger.LogInformation("Rejecting workflow {WorkflowId} by {Reviewer} as {Role}", id, reviewer, reviewerRole);
+            var logSafeId = SanitizeLogValue(id);
+            _logger.LogInformation("Rejecting workflow {WorkflowId} by {Reviewer} as {Role}", logSafeId, reviewer, reviewerRole);
 
             var updatedStatus = await _approvalService.RejectAlertAsync(id, reviewer, request.Reason, reviewerRole);
 
@@ -250,12 +252,12 @@ public class WorkflowsController : ControllerBase
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.LogWarning("Unauthorized rejection attempt for workflow {WorkflowId}: {Message}", id, ex.Message);
+            _logger.LogWarning("Unauthorized rejection attempt for workflow {WorkflowId}: {Message}", SanitizeLogValue(id), ex.Message);
             return Forbid();
         }
         catch (InvalidOperationException ex)
         {
-            _logger.LogWarning("Rejection failed for {WorkflowId}: {Message}", id, ex.Message);
+            _logger.LogWarning("Rejection failed for {WorkflowId}: {Message}", SanitizeLogValue(id), ex.Message);
 
             // Determine HTTP status based on error message
             if (ex.Message.Contains("not found"))
@@ -289,7 +291,7 @@ public class WorkflowsController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error rejecting workflow: {WorkflowId}", id);
+            _logger.LogError(ex, "Error rejecting workflow: {WorkflowId}", SanitizeLogValue(id));
 
             return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
             {
@@ -309,4 +311,8 @@ public class WorkflowsController : ControllerBase
         return !string.IsNullOrWhiteSpace(reviewer)
             && (reviewerRole is "SecurityReviewer" or "Admin");
     }
+
+    private static string SanitizeLogValue(string value) =>
+        value.Replace("\r", string.Empty, StringComparison.Ordinal)
+            .Replace("\n", string.Empty, StringComparison.Ordinal);
 }
